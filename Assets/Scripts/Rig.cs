@@ -6,20 +6,21 @@ using UnityEngine;
 /// Animates a model made of separate jointed parts (hips, torso, head, arm_l, forearm_l, leg_l, shin_l, ...) in code.
 /// Clips are text: "time part x,y,z part x,y,z; time ...". Angles are degrees, parts left out are at rest.
 /// Limbs hang down at rest: -x swings them forward, +z lifts the right arm out sideways (-z the left one).
-/// "root" turns the whole body about its middle and may pass 360. "up" moves it (x,y,z metres). "wrist" turns the weapon.
+/// "root" turns the whole body about its middle and may pass 360. "up" moves it (x,y,z metres). "wrist" turns the weapon,
+/// "wrist_l" the one in the left hand (it mirrors "wrist" if left out).
 /// On top of the clips it keeps feet flat and planted, leans into turns, looks at things and swings loose parts (sway_*).
 /// </summary>
 public class Rig : MonoBehaviour
 {
     static readonly string[] Names =
     {
-        "root", "up", "hips", "torso", "head", "arm_l", "forearm_l", "arm_r", "forearm_r", "leg_l", "shin_l", "leg_r", "shin_r", "foot_l", "foot_r", "wrist"
+        "root", "up", "hips", "torso", "head", "arm_l", "forearm_l", "arm_r", "forearm_r", "leg_l", "shin_l", "leg_r", "shin_r", "foot_l", "foot_r", "wrist", "wrist_l"
     };
-    const int Root = 0, Up = 1, Hips = 2, Torso = 3, Head = 4, ArmL = 5, ForeL = 6, ArmR = 7, ForeR = 8, LegL = 9, ShinL = 10, LegR = 11, ShinR = 12, FootL = 13, FootR = 14, Wrist = 15;
+    const int Root = 0, Up = 1, Hips = 2, Torso = 3, Head = 4, ArmL = 5, ForeL = 6, ArmR = 7, ForeR = 8, LegL = 9, ShinL = 10, LegR = 11, ShinR = 12, FootL = 13, FootR = 14, Wrist = 15, WristL = 16;
     // Which part takes over from which when a step is mirrored.
-    static readonly int[] Mirror = { Root, Up, Hips, Torso, Head, ArmR, ForeR, ArmL, ForeL, LegR, ShinR, LegL, ShinL, FootR, FootL, Wrist };
+    static readonly int[] Mirror = { Root, Up, Hips, Torso, Head, ArmR, ForeR, ArmL, ForeL, LegR, ShinR, LegL, ShinL, FootR, FootL, WristL, Wrist };
     // Seconds each part runs behind the clip, so a swing travels from the body out to the blade.
-    static readonly float[] Lag = { 0, 0, -.012f, -.012f, .012f, 0, .012f, 0, .01f, 0, 0, 0, 0, 0, 0, .014f };
+    static readonly float[] Lag = { 0, 0, -.012f, -.012f, .012f, 0, .012f, 0, .01f, 0, 0, 0, 0, 0, 0, .014f, .014f };
     static readonly Vector3 WristRest = new Vector3(110, 0, 0);
 
     class Clip { public float[] times; public Vector3[][] poses, slopes; }
@@ -55,6 +56,7 @@ public class Rig : MonoBehaviour
     public Vector3? LookAt;
 
     public Transform Weapon => parts[Wrist];
+    public Transform LeftWeapon => parts[WristL];
     public string Playing => clipName;
 
     /// <summary>Loads Resources/Models/&lt;model&gt; under this object, with its feet at the origin.</summary>
@@ -94,8 +96,11 @@ public class Rig : MonoBehaviour
         parts[Wrist] = new GameObject("wrist").transform;
         parts[Wrist].SetParent(parts[ForeR] != null ? parts[ForeR] : body, false);
         parts[Wrist].localPosition = new Vector3(.003f, -.235f, .02f);
+        parts[WristL] = new GameObject("wrist_l").transform;
+        parts[WristL].SetParent(parts[ForeL] != null ? parts[ForeL] : body, false);
+        parts[WristL].localPosition = new Vector3(-.003f, -.235f, .02f);
         for (int i = 0; i < parts.Length; i++) rest[i] = parts[i] != null ? parts[i].localRotation : Quaternion.identity;
-        rest[Wrist] = Quaternion.identity;
+        rest[Wrist] = rest[WristL] = Quaternion.identity;
         if (parts[FootL] != null) ankle = parts[FootL].position.y - transform.parent.position.y;
         renderers = body.GetComponentsInChildren<Renderer>();
         materials = new Material[renderers.Length][];
@@ -136,11 +141,14 @@ public class Rig : MonoBehaviour
             clip.times[k] = Number(words[0]);
             var p = clip.poses[k] = new Vector3[Names.Length];
             p[Wrist] = WristRest;
+            bool left = false;
             for (int w = 1; w + 1 < words.Length; w += 2)
             {
                 var n = words[w + 1].Split(',');
+                left |= words[w] == "wrist_l";
                 p[System.Array.IndexOf(Names, words[w])] = new Vector3(Number(n[0]), Number(n[1]), Number(n[2]));
             }
+            if (!left) p[WristL] = new Vector3(p[Wrist].x, -p[Wrist].y, -p[Wrist].z);
         }
         SetSlopes(clip, false);
         return Parsed[text] = clip;
@@ -244,14 +252,11 @@ public class Rig : MonoBehaviour
         {
             Mix(Loop(gait.walk, true), phase, moving);
             if (running > 0) Mix(Loop(gait.run, true), phase, moving * running);
-            // The sword arm swings less than the free one.
-            if (gait.armed)
-            {
-                pose[ArmR] = Vector3.Lerp(pose[ArmR], new Vector3(26, 0, 20), .5f * moving);
-                pose[ForeR] = Vector3.Lerp(pose[ForeR], new Vector3(-26, 0, 0), .7f * moving);
-            }
+            // Arms with a sword swing less.
+            if (gait.armed) Carry(ArmR, ForeR, 1, moving);
+            if (gait.dual) Carry(ArmL, ForeL, -1, moving);
         }
-        if (gait.armed) pose[Wrist] = Vector3.Lerp(gait.wrist, new Vector3(100, 0, 0), moving);
+        if (gait.armed) pose[Wrist] = pose[WristL] = new Vector3(Mathf.Lerp(gait.wrist, gait.runWrist, moving), 0, 0);
 
         // Lean into turns, forward when speeding up and back when braking.
         float yaw = transform.parent.eulerAngles.y, turn = Mathf.Clamp(Turn(yaw - lastYaw) / Mathf.Max(dt, .001f), -500, 500);
@@ -272,6 +277,32 @@ public class Rig : MonoBehaviour
         gaze = Mathf.Lerp(gaze, want, 1 - Mathf.Exp(-8 * dt));
         pose[Head].y += gaze * .6f;
         pose[Torso].y += gaze * .25f;
+    }
+
+    void Carry(int arm, int fore, float side, float moving)
+    {
+        pose[arm] = Vector3.Lerp(pose[arm], new Vector3(gait.carry.x, 0, gait.carry.z * side), gait.stiff * moving);
+        pose[fore] = Vector3.Lerp(pose[fore], new Vector3(gait.carryElbow, 0, 0), Mathf.Min(1, gait.stiff + .2f) * moving);
+    }
+
+    /// <summary>Carries on from exactly where another body is, for swapping one model for another.</summary>
+    public void TakeOver(Rig old)
+    {
+        for (int i = 0; i < parts.Length; i++)
+        {
+            pose[i] = old.pose[i];
+            from[i] = old.from[i];
+            if (parts[i] != null && old.parts[i] != null) parts[i].localRotation = rest[i] * Quaternion.Inverse(old.rest[i]) * old.parts[i].localRotation;
+        }
+        parts[Root].localPosition = old.parts[Root].localPosition;
+        clip = old.clip; clipName = old.clipName; time = old.time; length = old.length;
+        blend = old.blend; blendTime = old.blendTime; fromUp = old.fromUp;
+        phase = old.phase; idlePhase = old.idlePhase; pace = old.pace; lastSpeed = old.lastSpeed; lastYaw = old.lastYaw;
+        bank = old.bank; pitch = old.pitch; gaze = old.gaze; ground = old.ground;
+        crouch = old.crouch; crouchSpeed = old.crouchSpeed; jolt = old.jolt; joltSpeed = old.joltSpeed;
+        Grounded = old.Grounded;
+        LookAt = old.LookAt;
+        foreach (var s in sways) s.started = false;
     }
 
     void Mix(Clip c, float t, float weight)
@@ -302,7 +333,7 @@ public class Rig : MonoBehaviour
         }
     }
 
-    void Clear() { for (int i = 0; i < pose.Length; i++) pose[i] = Vector3.zero; pose[Wrist] = WristRest; }
+    void Clear() { for (int i = 0; i < pose.Length; i++) pose[i] = Vector3.zero; pose[Wrist] = pose[WristL] = WristRest; }
 
     void StartBlend(float seconds)
     {

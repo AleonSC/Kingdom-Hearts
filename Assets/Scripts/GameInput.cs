@@ -48,6 +48,7 @@ public static class GameInput
     public static bool Jump => Keys != null && Keys.spaceKey.wasPressedThisFrame || Face && Pad.buttonEast.wasPressedThisFrame;
     public static bool JumpHeld => Keys != null && Keys.spaceKey.isPressed || Pad != null && Pad.buttonEast.isPressed;
     public static bool Dodge => Keys != null && Keys.leftShiftKey.wasPressedThisFrame || Face && Pad.buttonWest.wasPressedThisFrame;
+    public static bool DodgeHeld => Keys != null && Keys.leftShiftKey.isPressed || Pad != null && Pad.buttonWest.isPressed;
     public static bool Situation => Keys != null && Keys.eKey.wasPressedThisFrame || Face && Pad.buttonNorth.wasPressedThisFrame;
     public static bool LockOn => Keys != null && Keys.tabKey.wasPressedThisFrame || Mouse != null && Mouse.middleButton.wasPressedThisFrame || Pad != null && Pad.rightShoulder.wasPressedThisFrame;
     public static bool AimHeld => Mouse != null && CursorLocked && Mouse.rightButton.isPressed || Pad != null && Pad.rightTrigger.isPressed;

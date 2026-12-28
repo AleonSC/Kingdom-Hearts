@@ -1,7 +1,10 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-/// <summary>Movement and combat for the hero: run, double jump, glide, roll, air dash, guard, combos, magic, airstep and forms.</summary>
+/// <summary>
+/// Movement and combat for the hero: run, double jump, glide, roll, air dash, guard, combos, magic, airstep.
+/// His form carries two swords with their own moves, blinks instead of rolling and guards with a barrier all round.
+/// </summary>
 [RequireComponent(typeof(CharacterController))]
 public class Player : MonoBehaviour
 {
@@ -16,6 +19,7 @@ public class Player : MonoBehaviour
     public float rollSpeed = 11;
     public float airDashSpeed = 19;
     public float airstepSpeed = 48;
+    public float blinkDistance = 6;
 
     [Header("Stats")]
     public float maxHp = 100;
@@ -23,7 +27,7 @@ public class Player : MonoBehaviour
     public float mpChargeTime = 12;
     public float formTime = 18;
 
-    public enum State { Free, Attack, Roll, AirDash, Guard, Airstep, Cast, Hurt, Dead }
+    public enum State { Free, Attack, Roll, AirDash, Guard, Airstep, Cast, Hurt, Dead, Blink, Change }
 
     public State Current { get; private set; }
     public float Hp { get; private set; }
@@ -41,15 +45,17 @@ public class Player : MonoBehaviour
     public static readonly string[] MagicNames = { "Fire", "Blizzard", "Thunder", "Cure" };
 
     CharacterController body;
-    Rig rig;
-    SwordTrail trail;
+    Rig rig, heroRig, formRig;     // rig is the one showing
+    SwordTrail heroTrail, formTrail, formTrailLeft;
+    BarrierFx barrierFx;
     readonly HashSet<Enemy> struck = new HashSet<Enemy>();
 
     Vector3 velocity;      // sideways part and fall speed
-    Vector3 dashDirection;
-    float stateTime, safeTime, coyote, jumpWanted, attackWanted, comboLeft, counterLeft, sinceGround, chased;
-    int combo, spell;
-    bool grounded, canDoubleJump, canAirDash, gliding, cast, spun;
+    Vector3 dashDirection, dashFrom;
+    float stateTime, safeTime, coyote, jumpWanted, attackWanted, dodgeWanted, comboLeft, counterLeft, sinceGround, chased;
+    float haste = 1, nextWave, blinkLeft;
+    int combo, spell, airDashes;
+    bool grounded, canDoubleJump, gliding, cast, spun, formMove, barrier;
     Move move;
     Enemy target;
 
@@ -60,11 +66,37 @@ public class Player : MonoBehaviour
         body.radius = .35f;
         body.skinWidth = .08f;
         body.center = Vector3.up * .93f;     // half the height plus the skin, so the soles touch the floor
-        rig = Rig.Create(transform, "hero", .9f, Gait.Hero);
-        rig.AddSways(Rig.LoadModel("key_sword", rig.Weapon));
-        trail = SwordTrail.Create(rig.Weapon, .3f, 1);
+        heroRig = rig = Rig.Create(transform, "hero", .9f, Gait.Hero);
+        heroTrail = Arm(heroRig, heroRig.Weapon, "key_sword");
+        formRig = Rig.Create(transform, "hero_form", .9f, Gait.Form);
+        formTrail = Arm(formRig, formRig.Weapon, "key_sword");
+        formTrailLeft = Arm(formRig, formRig.LeftWeapon, "key_sword_off");
+        formRig.gameObject.SetActive(false);
+        barrierFx = BarrierFx.Create(transform, Vector3.up * .95f);
         Hp = maxHp;
         Mp = maxMp;
+    }
+
+    static SwordTrail Arm(Rig rig, Transform hand, string sword)
+    {
+        rig.AddSways(Rig.LoadModel(sword, hand));
+        return SwordTrail.Create(hand, .3f, 1);
+    }
+
+    bool Trails { set { heroTrail.On = value && rig == heroRig; formTrail.On = formTrailLeft.On = value && rig == formRig; } }
+
+    /// <summary>Shows the body that goes with the form. Turning back waits until the current move is over.</summary>
+    void UpdateOutfit()
+    {
+        var want = InForm ? formRig : heroRig;
+        if (rig == want || Current == State.Change && stateTime < .2f || !InForm && Current != State.Free) return;
+        want.TakeOver(rig);
+        rig.gameObject.SetActive(false);
+        want.gameObject.SetActive(true);
+        rig = want;
+        rig.Flash(.12f);
+        Fx.Burst(Centre, Fx.Gold, 40, 7, .2f);
+        Fx.Ring(transform.position, Fx.Gold, .3f, 4, .4f);
     }
 
     void Update()
@@ -80,9 +112,12 @@ public class Player : MonoBehaviour
         attackWanted -= Time.unscaledDeltaTime;
         if (GameInput.Jump) jumpWanted = .15f;
         if (GameInput.Attack) attackWanted = .3f;
+        dodgeWanted -= Time.unscaledDeltaTime;
+        if (GameInput.Dodge) dodgeWanted = .15f;
 
         UpdateMeters(dt);
         UpdateAim();
+        CancelWithDodge();
 
         switch (Current)
         {
@@ -94,6 +129,8 @@ public class Player : MonoBehaviour
             case State.Airstep: Airstep(dt); break;
             case State.Cast: Cast(dt); break;
             case State.Hurt: Hurt(dt); break;
+            case State.Blink: Blink(dt); break;
+            case State.Change: Change(dt); break;
             case State.Dead: Slow(dt, 20); Fall(dt, 1); break;
         }
 
@@ -105,11 +142,13 @@ public class Player : MonoBehaviour
             if (!was && sinceGround > .25f) { Fx.Burst(transform.position, Fx.Dust, 8, 2.5f, .16f); Fx.Sound("land"); rig.Land(Mathf.Clamp(sinceGround, .4f, 1)); }
             sinceGround = 0;
             coyote = .1f;
-            canDoubleJump = canAirDash = true;
+            canDoubleJump = true;
+            RefillDashes();
             gliding = false;
             velocity.y = -3;
         }
         else sinceGround += dt;
+        UpdateOutfit();
         rig.Grounded = grounded;
         var watched = Current == State.Free ? PickTarget(9) : null;
         rig.LookAt = watched != null ? watched.Centre : (Vector3?)null;
@@ -127,7 +166,7 @@ public class Player : MonoBehaviour
             FormLeft -= dt;
             if (FormLeft <= 0) EndForm();
         }
-        trail.Tint = InForm ? Fx.Gold : Fx.Blade;
+        formTrail.Tint = Fx.Gold;
     }
 
     void UpdateAim()
@@ -175,12 +214,7 @@ public class Player : MonoBehaviour
     bool TryActions(Vector3 wish, bool attacks = true)
     {
         if (GameInput.Situation && Situation()) return true;
-        if (GameInput.Dodge)
-        {
-            if (!grounded) { if (canAirDash) { StartAirDash(wish); return true; } }
-            else if (wish.sqrMagnitude > .04f) { StartRoll(wish); return true; }
-            else { StartGuard(); return true; }
-        }
+        if (dodgeWanted > 0 && Dodge(wish)) return true;
         if (jumpWanted > 0 && TryJump(wish)) return true;
         if (!attacks) return false;
         int magic = GameInput.Magic;
@@ -188,6 +222,35 @@ public class Player : MonoBehaviour
         if (attackWanted > 0) { StartAttack(); return true; }
         return false;
     }
+
+    /// <summary>The dodge button: roll, guard or air dash; blink or barrier in the form.</summary>
+    bool Dodge(Vector3 wish)
+    {
+        bool still = wish.sqrMagnitude <= .04f;
+        if (!grounded && airDashes <= 0) return false;
+        dodgeWanted = 0;
+        if (grounded && still) StartGuard();
+        else if (InForm) StartBlink(wish);
+        else if (grounded) StartRoll(wish);
+        else StartAirDash(wish);
+        return true;
+    }
+
+    /// <summary>The dodge button breaks off whatever the player has committed to, at any point.</summary>
+    void CancelWithDodge()
+    {
+        if (dodgeWanted <= 0) return;
+        bool committed = Current == State.Attack || Current == State.Cast || Current == State.Guard || Current == State.Airstep || Current == State.Change;
+        if (!committed) return;
+        // Guarding out of a guard would block for ever, so that one needs a direction.
+        if (Current == State.Guard && grounded && Wish.sqrMagnitude <= .04f) return;
+        // Give up the protection that came with the move; the dodge brings its own.
+        if (Current == State.Airstep || Current == State.Attack && move.finisher) safeTime = 0;
+        if (!grounded) airDashes = Mathf.Max(airDashes, 1);
+        Dodge(Wish);
+    }
+
+    void RefillDashes() => airDashes = InForm ? 2 : 1;
 
     bool TryJump(Vector3 wish)
     {
@@ -228,7 +291,7 @@ public class Player : MonoBehaviour
     void StartAirDash(Vector3 wish)
     {
         Enter(State.AirDash);
-        canAirDash = false;
+        airDashes--;
         dashDirection = wish.sqrMagnitude > .04f ? wish.normalized : transform.forward;
         Face(dashDirection, 360);
         safeTime = Mathf.Max(safeTime, .22f);
@@ -244,6 +307,50 @@ public class Player : MonoBehaviour
         if (stateTime > .34f) Enter(State.Free);
     }
 
+    // Blink ----------------------------------------------------------------------------------------------------
+
+    const float BlinkHidden = .1f;
+
+    void StartBlink(Vector3 wish)
+    {
+        Enter(State.Blink);
+        if (!grounded) airDashes--;
+        dashDirection = wish.sqrMagnitude > .04f ? wish.normalized : transform.forward;
+        Face(dashDirection, 360);
+        blinkLeft = blinkDistance;
+        spun = false;
+        safeTime = Mathf.Max(safeTime, .22f);
+        dashFrom = Centre;
+        rig.gameObject.SetActive(false);
+        Fx.Burst(Centre, Fx.Gold, 16, 4, .16f);
+        Fx.Ring(Centre, Fx.Gold, 1.1f, .1f, .18f);
+        Fx.Sound("blink");
+    }
+
+    void Blink(float dt)
+    {
+        // Out of sight he still travels, so walls stop him.
+        float step = Mathf.Min(blinkLeft, blinkDistance / BlinkHidden * dt);
+        blinkLeft -= step;
+        velocity = dt > 0 ? dashDirection * (step / dt) : Vector3.zero;
+        velocity.y = grounded ? -3 : 0;
+        if (blinkLeft > .001f) return;
+        if (!spun)
+        {
+            if (step > 0) return;       // the last stretch is still to be moved
+            spun = true;
+            stateTime = 0;
+            rig.gameObject.SetActive(true);
+            rig.Play("blink", Moves.BlinkEnd, 0, 0);
+            Fx.Streak(dashFrom, Centre, Fx.Gold);
+            Fx.Burst(Centre, Fx.Gold, 16, 4, .16f);
+            Fx.Ring(Centre, Fx.Gold, .2f, 1.3f, .22f);
+        }
+        velocity = new Vector3(dashDirection.x * runSpeed * .7f, velocity.y, dashDirection.z * runSpeed * .7f);
+        if (stateTime > .06f && TryActions(Wish)) return;
+        if (stateTime > .16f) Enter(State.Free);
+    }
+
     // Guard ----------------------------------------------------------------------------------------------------
 
     void StartGuard()
@@ -251,22 +358,29 @@ public class Player : MonoBehaviour
         Enter(State.Guard);
         var threat = PickTarget(5);
         if (threat != null) Face(Flat(threat.Centre - Centre), 360);
-        rig.Play("guard", Moves.Guard, 0, .05f);
-        Fx.Sound("guard");
+        barrier = barrierFx.On = InForm;
+        rig.Play("guard", barrier ? Moves.Barrier : Moves.Guard, 0, .05f);
+        Fx.Sound(barrier ? "barrier" : "guard");
     }
 
-    bool Blocking => Current == State.Guard && stateTime < .5f;
+    /// <summary>The barrier stays up while the button is held, at most this long.</summary>
+    const float BarrierTime = 2;
+
+    bool Blocking => Current == State.Guard && !barrier && stateTime < .5f;
+    bool BarrierUp => Current == State.Guard && barrier;
 
     void Guard(float dt)
     {
         Slow(dt, 60);
         Fall(dt, 1);
-        if (counterLeft > 0 && attackWanted > 0) { StartMove(Moves.Counter, PickTarget(4)); return; }
+        if (counterLeft > 0 && attackWanted > 0) { StartMove(Set.counter, PickTarget(4)); return; }
         if (stateTime > .4f && TryActions(Wish)) return;
-        if (stateTime > .62f) Enter(State.Free);
+        if (barrier ? stateTime > BarrierTime || stateTime > .5f && !GameInput.DodgeHeld : stateTime > .62f) Enter(State.Free);
     }
 
     // Attacks --------------------------------------------------------------------------------------------------
+
+    Moves.Set Set => InForm ? Moves.Form : Moves.Normal;
 
     void StartAttack()
     {
@@ -274,21 +388,26 @@ public class Player : MonoBehaviour
         if (comboLeft <= 0) combo = 0;
         if (grounded)
         {
-            if (counterLeft > 0) { StartMove(Moves.Counter, foe); return; }
+            if (counterLeft > 0) { StartMove(Set.counter, foe); return; }
             if (foe != null)
             {
                 var to = foe.Centre - Centre;
-                if (to.y > 1.1f && Flat(to).magnitude < 8) { StartMove(Moves.Rise, foe); combo = 1; return; }
-                if (combo == 0 && Flat(to).magnitude > 4.2f) { StartMove(Moves.Lunge, foe); combo = 1; return; }
+                if (to.y > 1.1f && Flat(to).magnitude < 8) { StartMove(Set.rise, foe); combo = 1; return; }
+                if (combo == 0 && Flat(to).magnitude > 4.2f) { StartMove(Set.lunge, foe); combo = 1; return; }
             }
-            StartMove(Moves.Ground[combo], foe);
-            combo = (combo + 1) % Moves.Ground.Length;
+            Next(Set.ground, foe);
         }
         else
         {
-            StartMove(Moves.Air[combo], foe);
-            combo = (combo + 1) % Moves.Air.Length;
+            Next(Set.air, foe);
         }
+    }
+
+    void Next(Move[] moves, Enemy foe)
+    {
+        combo = Mathf.Min(combo, moves.Length - 1);
+        StartMove(moves[combo], foe);
+        combo = (combo + 1) % moves.Length;
     }
 
     void StartMove(Move m, Enemy foe)
@@ -299,23 +418,30 @@ public class Player : MonoBehaviour
         attackWanted = counterLeft = 0;
         chased = 0;
         spun = false;
+        formMove = InForm;                  // the form may run out before the move does
+        haste = InForm ? 1.3f : 1;
+        nextWave = m.hitFrom + m.every;
         struck.Clear();
         var way = target != null ? Flat(target.Centre - Centre) : Wish;
         if (way.sqrMagnitude > .01f) Face(way, 360);
-        rig.Play(m.name, m.clip, m.time / Haste, .07f);
-        if (m == Moves.Counter || m == Moves.FormFinish) safeTime = Mathf.Max(safeTime, m.time);
+        rig.Play(m.name, m.clip, m.time / haste, .07f);
+        if (m == Set.counter || m == Moves.FormFinish) safeTime = Mathf.Max(safeTime, m.time);
         Fx.Sound(m.finisher ? "bigswing" : "swing");
     }
 
-    float Haste => InForm ? 1.3f : 1;
-
     void Attack(float dt)
     {
-        float t = stateTime * Haste;
-        bool aloft = !grounded || move == Moves.Rise;
+        float t = stateTime * haste;
+        bool aloft = !grounded || move == Moves.Normal.rise || move == Moves.Form.rise;
         Chase(dt, t, aloft);
 
-        trail.On = t > move.hitFrom - .04f && t < move.hitTo + .05f;
+        Trails = t > move.hitFrom - .04f && t < move.hitTo + .05f;
+        if (move.every > 0 && t >= nextWave && t < move.hitTo)
+        {
+            nextWave += move.every;
+            struck.Clear();
+            Fx.Sound("swing");
+        }
         if (t >= move.hitFrom && t < move.hitTo + dt) Strike();
         if (t >= move.hitFrom && !spun && move.finisher) { spun = true; FinisherBlast(); }
 
@@ -335,7 +461,7 @@ public class Player : MonoBehaviour
         var go = Vector3.zero;
         if (t < move.hitFrom + .03f)
         {
-            float left = Mathf.Max(.04f, (move.hitFrom - t) / Haste);
+            float left = Mathf.Max(.04f, (move.hitFrom - t) / haste);
             if (target != null && !target.IsDead)
             {
                 var to = target.Centre - Centre;
@@ -348,6 +474,12 @@ public class Player : MonoBehaviour
             go = Vector3.ClampMagnitude(go, Mathf.Max(0, move.chase - chased)) / left;
             go = Vector3.ClampMagnitude(go, 34);
             chased += go.magnitude * dt;
+        }
+        else if (move.drive > 0 && t < move.hitTo)
+        {
+            float gap = target != null && !target.IsDead ? Flat(target.Centre - Centre).magnitude - target.Radius - .8f : 1;
+            if (gap > 0) go = transform.forward * move.drive;
+            if (target != null && !target.IsDead && aloft) go.y = Mathf.Clamp((target.Centre.y - Centre.y) * 8, -6, 6);
         }
         if (aloft)
         {
@@ -371,13 +503,13 @@ public class Player : MonoBehaviour
             away = away.sqrMagnitude > .01f ? away.normalized : transform.forward;
             var push = away * move.push + Vector3.up * move.lift;
             if (move.slam && !e.Grounded) push.y = -18;
-            e.Hit(move.damage * (InForm ? 1.5f : 1), push, move.finisher);
+            e.Hit(move.damage * (formMove ? 1.5f : 1), push, move.finisher);
             var spark = Vector3.Lerp(e.Centre, Centre, .3f);
-            Fx.Burst(spark, move.finisher || InForm ? Fx.Gold : Fx.Spark, move.finisher ? 26 : 12, move.finisher ? 9 : 6, .16f);
-            if (!InForm && move != Moves.FormFinish) Gauge = Mathf.Min(100, Gauge + (move.finisher ? 7 : 3.5f));
+            Fx.Burst(spark, move.finisher || formMove ? Fx.Gold : Fx.Spark, move.finisher ? 26 : 12, move.finisher ? 9 : 6, .16f);
+            if (!formMove) Gauge = Mathf.Min(100, Gauge + (move.finisher ? 7 : 3.5f));
         }
         if (!any) return;
-        canAirDash = true;
+        RefillDashes();
         Fx.HitStop(move.stop);
         Game.Instance.Camera.Shake(move.finisher ? .3f : .1f);
         Fx.Sound(move.finisher ? "bighit" : "hit");
@@ -392,8 +524,13 @@ public class Player : MonoBehaviour
             Game.Instance.Camera.Shake(.7f);
             EndForm();
         }
-        else if (move == Moves.Counter) Fx.Ring(transform.position, Fx.Blade, .5f, 4, .3f);
-        else if (InForm)
+        else if (move == Moves.Form.counter)
+        {
+            for (int i = 0; i < 2; i++) Fx.Ring(transform.position + Vector3.up * i, Fx.Gold, 1.2f, move.radius, .35f + i * .1f);
+            Fx.Burst(Centre, Fx.Gold, 50, 12, .2f);
+        }
+        else if (move == Moves.Normal.counter) Fx.Ring(transform.position, Fx.Blade, .5f, 4, .3f);
+        else if (formMove)
         {
             // In a form every finisher also sends out a shockwave.
             Fx.Ring(transform.position, Fx.Gold, .5f, 5.5f, .35f);
@@ -448,7 +585,7 @@ public class Player : MonoBehaviour
             safeTime = .25f;
             combo = 0;
             bool low = target.Grounded;
-            StartMove(low && grounded ? Moves.Ground[0] : Moves.Air[0], target);
+            StartMove(low && grounded ? Set.ground[0] : Set.air[0], target);
             combo = 1;
             return;
         }
@@ -522,6 +659,9 @@ public class Player : MonoBehaviour
         if (InForm || Gauge < 100) return false;
         Gauge = 0;
         FormLeft = formTime;
+        combo = 0;
+        Enter(State.Change);
+        rig.Play("change", Moves.Change);
         safeTime = Mathf.Max(safeTime, .8f);
         Fx.Ring(transform.position, Fx.Gold, .3f, 5, .5f);
         Fx.Burst(Centre, Fx.Gold, 50, 8, .22f);
@@ -530,19 +670,39 @@ public class Player : MonoBehaviour
         Game.Instance.Camera.Shake(.3f);
         foreach (var e in Game.Instance.Enemies)
             if (!e.IsDead && Vector3.Distance(e.Centre, Centre) < 5) e.Hit(5, Flat(e.Centre - Centre).normalized * 9 + Vector3.up * 5, true);
-        return false;
+        return true;
     }
 
-    void EndForm() { FormLeft = 0; Fx.Sound("empty"); }
+    void Change(float dt)
+    {
+        velocity = new Vector3(0, grounded ? -3 : 0, 0);
+        if (stateTime > .5f && TryActions(Wish)) return;
+        if (stateTime > .62f) Enter(State.Free);
+    }
+
+    void EndForm() { FormLeft = 0; combo = 0; Fx.Sound("empty"); }
 
     // Taking damage --------------------------------------------------------------------------------------------
 
     /// <summary>Returns false if the hit was dodged or blocked.</summary>
     public bool TakeHit(float damage, Enemy from)
     {
-        if (Current == State.Dead || safeTime > 0) return false;
+        if (Current == State.Dead) return false;
         var away = Flat(Centre - from.Centre);
         away = away.sqrMagnitude > .01f ? away.normalized : -transform.forward;
+        if (BarrierUp)
+        {
+            // Blocks every side, and any number of hits.
+            counterLeft = .9f;
+            from.Parried(-away);
+            barrierFx.Flash();
+            Fx.Burst(Centre - away * 1.4f, Fx.Gold, 22, 8, .14f);
+            Fx.HitStop(.06f);
+            Fx.Sound("parry");
+            Game.Instance.Camera.Shake(.12f);
+            return false;
+        }
+        if (safeTime > 0) return false;
         if (Blocking && Vector3.Angle(transform.forward, -away) < 100)
         {
             counterLeft = .7f;
@@ -595,8 +755,10 @@ public class Player : MonoBehaviour
     {
         Current = next;
         stateTime = 0;
-        trail.On = false;
+        Trails = false;
         gliding = false;
+        barrier = barrierFx.On = false;
+        if (!rig.gameObject.activeSelf) rig.gameObject.SetActive(true);     // never stay hidden after a blink
     }
 
     void Fall(float dt, float weight) => velocity.y = Mathf.Max(-28, velocity.y - gravity * weight * dt);

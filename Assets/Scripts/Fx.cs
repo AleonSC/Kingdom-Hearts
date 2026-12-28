@@ -97,6 +97,21 @@ public class Fx : MonoBehaviour
         return line;
     }
 
+    /// <summary>A streak of light from one point to another, gone in a moment.</summary>
+    public static void Streak(Vector3 from, Vector3 to, Color colour)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            var line = Line("Streak", colour, 2);
+            var up = Vector3.up * ((i - 1) * .5f);
+            line.SetPosition(0, from + up);
+            line.SetPosition(1, to + up);
+            line.startWidth = .02f;
+            line.endWidth = .16f;
+            Destroy(line.gameObject, .12f);
+        }
+    }
+
     /// <summary>A glowing primitive without a collider.</summary>
     public static GameObject Shape(PrimitiveType type, Color colour, Vector3 at, Vector3 size)
     {
@@ -139,6 +154,8 @@ public class Fx : MonoBehaviour
             case "jump": return Synth(name, .14f, 300, 620, .2f, .3f);
             case "land": return Synth(name, .1f, 160, 70, .6f, .4f);
             case "dodge": return Synth(name, .2f, 500, 900, .85f, .35f);
+            case "blink": return Synth(name, .22f, 2200, 500, .5f, .45f);
+            case "barrier": return Synth(name, .45f, 500, 1000, .1f, .4f);
             case "airstep": return Synth(name, .35f, 400, 1800, .5f, .5f);
             case "fire": return Synth(name, .4f, 300, 90, .8f, .6f);
             case "blizzard": return Synth(name, .35f, 2400, 1300, .35f, .4f);
@@ -214,6 +231,74 @@ public class RingFx : MonoBehaviour
         line.widthMultiplier = .16f * (1 - t * .7f);
         colour.a = 1 - t * t;
         line.startColor = line.endColor = colour;
+    }
+}
+
+/// <summary>The see-through ball around the hero while his form blocks.</summary>
+public class BarrierFx : MonoBehaviour
+{
+    const float Size = 1.45f;
+    static readonly int Tint = Shader.PropertyToID("_BaseColor");
+    readonly LineRenderer[] hoops = new LineRenderer[3];
+    Renderer ball;
+    MaterialPropertyBlock look;
+    float grown, flash;
+
+    public bool On;
+
+    public static BarrierFx Create(Transform owner, Vector3 centre)
+    {
+        var b = new GameObject("Barrier").AddComponent<BarrierFx>();
+        b.transform.SetParent(owner, false);
+        b.transform.localPosition = centre;
+        var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        Destroy(go.GetComponent<Collider>());
+        go.transform.SetParent(b.transform, false);
+        go.transform.localScale = Vector3.one * (Size * 2);
+        b.ball = go.GetComponent<Renderer>();
+        b.ball.sharedMaterial = Fx.Material("Glow");
+        b.ball.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        b.look = new MaterialPropertyBlock();
+        for (int i = 0; i < b.hoops.Length; i++)
+        {
+            var hoop = b.hoops[i] = Fx.Line("Hoop", Fx.Gold, 40);
+            hoop.transform.SetParent(b.transform, false);
+            hoop.useWorldSpace = false;
+            hoop.loop = true;
+            hoop.widthMultiplier = .05f;
+            for (int k = 0; k < 40; k++) hoop.SetPosition(k, new Vector3(Mathf.Cos(k * Mathf.PI / 20), 0, Mathf.Sin(k * Mathf.PI / 20)) * Size);
+        }
+        b.Show();
+        return b;
+    }
+
+    /// <summary>Lights up when something bounces off.</summary>
+    public void Flash() => flash = 1;
+
+    void LateUpdate()
+    {
+        grown = Mathf.MoveTowards(grown, On ? 1 : 0, Time.deltaTime * (On ? 12 : 7));
+        flash = Mathf.MoveTowards(flash, 0, Time.deltaTime * 4);
+        Show();
+    }
+
+    void Show()
+    {
+        bool any = grown > .01f;
+        ball.enabled = any;
+        foreach (var h in hoops) h.enabled = any;
+        if (!any) return;
+        transform.localScale = Vector3.one * (Mathf.Lerp(.5f, 1, grown) + flash * .08f);
+        var c = Fx.Gold;
+        c.a = (.14f + .02f * Mathf.Sin(Time.time * 9) + flash * .4f) * grown;
+        look.SetColor(Tint, c);
+        ball.SetPropertyBlock(look);
+        c.a = (.6f + flash * .4f) * grown;
+        for (int i = 0; i < hoops.Length; i++)
+        {
+            hoops[i].startColor = hoops[i].endColor = c;
+            hoops[i].transform.localRotation = Quaternion.Euler(i * 60, Time.time * 140 + i * 50, i * 40);
+        }
     }
 }
 

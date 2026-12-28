@@ -13,6 +13,8 @@ public class Move
     public float stop = .045f;     // hit-stop
     public float chase = 5;        // how far it slides to reach the target
     public bool finisher;
+    public float every;            // hits again and again this often while the blades hurt
+    public float drive;            // keeps pushing forward at this speed meanwhile
     public bool slam;              // drives airborne enemies into the ground
 }
 
@@ -22,12 +24,14 @@ public class Gait
     public string idle, walk, run;
     public float idleRate = .6f, walkRate = 1.2f, runRate = 2.3f;   // loops per second
     public float lean = 1;
-    public bool armed;
-    public Vector3 wrist;        // how the weapon is held at rest
+    public bool armed, dual;                    // a sword in the right hand, in both
+    public float wrist = 96, runWrist = 100;    // angle of the blade, standing and running
+    public Vector3 carry = new Vector3(26, 0, 20);  // where a sword arm is held while running,
+    public float carryElbow = -26, stiff = .5f;     // and how firmly (0 to 1)
 
     public static readonly Gait Hero = new Gait
     {
-        armed = true, wrist = new Vector3(96, 0, 0),
+        armed = true,
         idle = @"0 hips 0,16,0 torso 10,12,0 head -8,-24,0 arm_l -20,0,-24 forearm_l -64,0,0 arm_r 16,0,26 forearm_r -40,0,0 leg_l -30,-12,-6 shin_l 38,0,0 leg_r 10,14,9 shin_r 34,0,0;
             .5 hips 0,16,0 torso 14,14,0 head -11,-26,0 arm_l -16,0,-29 forearm_l -58,0,0 arm_r 20,0,31 forearm_r -34,0,0 leg_l -37,-12,-6 shin_l 52,0,0 leg_r 5,14,9 shin_r 48,0,0",
         walk = @"0 hips 0,6,0 torso 4,-10,0 arm_l 24,0,-10 forearm_l -18,0,0 arm_r -20,0,10 forearm_r -30,0,0 leg_l -26,0,0 shin_l 6,0,0 leg_r 20,0,0 shin_r 22,0,0;
@@ -38,6 +42,15 @@ public class Gait
             .1 hips 6,8,4 torso 15,-16,-5 head -15,8,0 arm_l 36,0,-15 forearm_l -80,0,0 arm_r -34,0,13 forearm_r -80,0,0 leg_l -30,0,0 shin_l 42,0,0 leg_r 10,0,0 shin_r 104,0,0 up 0,-.04,0;
             .25 hips 4,0,3 torso 13,0,-3 head -12,0,0 arm_l -2,0,-15 forearm_l -88,0,0 arm_r 4,0,15 forearm_r -78,0,0 leg_l 6,0,0 shin_l 24,0,0 leg_r -34,0,0 shin_r 112,0,0;
             .39 hips 4,-9,0 torso 10,18,0 head -10,-9,0 arm_l -38,0,-13 forearm_l -88,0,0 arm_r 38,0,15 forearm_r -72,0,0 leg_l 32,0,0 shin_l 14,0,0 leg_r -62,0,0 shin_r 78,0,0 foot_l 30,0,0 up 0,.05,0"
+    };
+
+    /// <summary>Two swords: a low open stance, and a run with both blades trailing behind.</summary>
+    public static readonly Gait Form = new Gait
+    {
+        armed = true, dual = true, wrist = 84, runWrist = 188, carry = new Vector3(52, 0, 26), carryElbow = -10, stiff = .85f, runRate = 2.5f, lean = 1.3f,
+        idle = @"0 hips 0,10,0 torso 14,6,0 head -13,-14,0 arm_l 24,0,-34 forearm_l -34,0,0 arm_r 24,0,34 forearm_r -34,0,0 leg_l -34,-12,-9 shin_l 46,0,0 leg_r 12,14,11 shin_r 40,0,0;
+            .5 hips 0,10,0 torso 18,8,0 head -17,-16,0 arm_l 30,0,-41 forearm_l -28,0,0 arm_r 30,0,41 forearm_r -28,0,0 leg_l -41,-12,-9 shin_l 60,0,0 leg_r 7,14,11 shin_r 54,0,0",
+        walk = Hero.walk, run = Hero.run
     };
 
     public static readonly Gait Grunt = new Gait
@@ -152,9 +165,6 @@ public static class Moves
                ";.78 torso 4,0,0 arm_r -20,0,40 forearm_r -30,0,0 arm_l 0,0,-40 leg_l -40,0,0 shin_l 55,0,0 leg_r -5,0,0 shin_r 40,0,0"
     };
 
-    public static readonly Move[] Ground = { Slash1, Slash2, Slash3, GroundFinish };
-    public static readonly Move[] Air = { Air1, Air2, Air3, AirFinish };
-
     /// <summary>Opener when the target is far: a long sliding thrust.</summary>
     public static readonly Move Lunge = new Move
     {
@@ -187,17 +197,134 @@ public static class Moves
             .7 root 0,-720,0 torso 4,0,0 arm_r 0,0,30 forearm_r -30,0,0 leg_l -16,0,0 shin_l 20,0,0 leg_r 12,0,0 shin_r 14,0,0 up 0,-.04,0"
     };
 
-    /// <summary>Ends a form: a leap and a slam that hits the whole area.</summary>
+    // Form: two swords -----------------------------------------------------------------------------------------
+    const string StepL = " leg_l -42,0,0 shin_l 40,0,0 leg_r 32,0,0 shin_r 14,0,0 up 0,-.12,0";
+    const string StepR = " leg_r -42,0,0 shin_r 40,0,0 leg_l 32,0,0 shin_l 14,0,0 up 0,-.12,0";
+    const string Settle = " torso 10,0,0 arm_r 20,0,40 forearm_r -30,0,0 arm_l 20,0,-40 forearm_l -30,0,0 leg_l -24,0,0 shin_l 34,0,0 leg_r 10,0,0 shin_r 30,0,0 up 0,-.08,0";
+    const string Drift = " torso 6,0,0 arm_r 0,0,60 forearm_r -30,0,0 arm_l 0,0,-60 forearm_l -30,0,0 leg_l -40,0,0 shin_l 55,0,0 leg_r -5,0,0 shin_r 40,0,0";
+    // Arm poses: both flung open, both crossed in front.
+    const string Open = " arm_r 0,48,106 forearm_r -40,0,0 arm_l 0,-48,-106 forearm_l -40,0,0 wrist 150,0,0";
+    const string Crossed = " arm_r 0,-106,96 forearm_r -8,0,0 arm_l 0,106,-76 forearm_l -8,0,0 wrist 166,0,0";
+    const string Wide = " arm_r 0,14,94 forearm_r -4,0,0 arm_l 0,-14,-94 forearm_l -4,0,0 wrist 172,0,0";
+    const string Overhead = " arm_r -196,0,14 forearm_r -34,0,0 arm_l -196,0,-14 forearm_l -34,0,0 wrist 125,0,0";
+    const string Smashed = " arm_r -100,0,10 forearm_r -6,0,0 arm_l -100,0,-10 forearm_l -6,0,0 wrist 165,0,0";
+
+    static readonly Move TwinCross = new Move
+    {
+        name = "twincross", time = .46f, hitFrom = .12f, hitTo = .21f, next = .27f, damage = 11, radius = 2, chase = 7,
+        clip = "0 torso 0,0,0 arm_r 0,20,70 forearm_r -40,0,0 arm_l 0,-20,-70 forearm_l -40,0,0;" +
+               ".1 torso -10,0,0 head 8,0,0" + Open + " leg_l -30,0,0 shin_l 30,0,0 leg_r 22,0,0 shin_r 16,0,0 up 0,-.05,0;" +
+               ".21 torso 22,0,0 head -18,0,0" + Crossed + StepL + ";.3 torso 25,0,0 head -20,0,0" + Crossed + StepL + ";.46" + Settle
+    };
+    static readonly Move TwinOpen = new Move
+    {
+        name = "twinopen", time = .46f, hitFrom = .09f, hitTo = .19f, next = .27f, damage = 11, radius = 2.3f, chase = 6,
+        clip = "0 torso 24,0,0 head -18,0,0" + Crossed + StepL + ";.07 torso 28,0,0 head -22,0,0" + Crossed + " leg_l -20,0,0 shin_l 40,0,0 leg_r 0,0,0 shin_r 44,0,0 up 0,-.12,0;" +
+               ".19 torso -8,0,0 head 4,0,0" + Wide + StepR + ";.3 torso -12,0,0 head 8,0,0 arm_r 0,34,100 forearm_r -10,0,0 arm_l 0,-34,-100 forearm_l -10,0,0 wrist 166,0,0" + StepR + ";.46" + Settle
+    };
+    /// <summary>Two and a half turns with both blades out, cutting all the way round.</summary>
+    static readonly Move Cyclone = new Move
+    {
+        name = "cyclone", time = .78f, hitFrom = .1f, hitTo = .54f, next = .58f, damage = 6, reach = 0, radius = 2.7f, push = 1, lift = 3, stop = .025f, chase = 6, every = .11f, drive = 3.5f,
+        clip = "0" + Settle + ";.09 root 0,50,0 torso 16,40,0" + Wide + " leg_l -40,0,0 shin_l 70,0,0 leg_r 10,0,0 shin_r 50,0,0 up 0,-.2,0;" +
+               ".32 root 0,-420,0 torso 10,-10,0" + Wide + " leg_l -30,0,0 shin_l 30,0,0 leg_r 24,0,0 shin_r 24,0,0 up 0,-.06,0;" +
+               ".56 root 0,-900,0 torso 12,-20,0" + Wide + " leg_l -34,0,0 shin_l 34,0,0 leg_r 30,0,0 shin_r 20,0,0 up 0,-.1,0;.78 root 0,-1080,0" + Settle
+    };
+    /// <summary>Six quick cuts, right and left in turn.</summary>
+    static readonly Move Flurry = new Move
+    {
+        name = "flurry", time = .74f, hitFrom = .08f, hitTo = .5f, next = .54f, damage = 6, radius = 2, push = 1.5f, lift = 1, stop = .02f, chase = 7, every = .08f, drive = 2.5f,
+        clip = "0" + Settle + ";.04 torso 8,30,0" + CutUpR + StepL + ";.11 torso 16,-34,0 head -8,24,0" + CutDownR + StepL + ";.19 torso 16,34,0 head -8,-24,0" + CutDownL + StepL +
+               ";.27 torso 16,-34,0 head -8,24,0" + CutDownR + StepR + ";.35 torso 16,34,0 head -8,-24,0" + CutDownL + StepR + ";.43 torso 18,-38,0 head -8,26,0" + CutDownR + StepL +
+               ";.51 torso 20,40,0 head -10,-28,0" + CutDownL + StepL + ";.58 torso 20,42,0 head -10,-30,0" + CutDownL + StepL + ";.74" + Settle
+    };
+    // One blade cuts down while the other goes up for the next cut.
+    const string CutUpR = " arm_r -170,0,20 forearm_r -40,0,0 arm_l -20,0,-40 forearm_l -40,0,0 wrist 135,0,0 wrist_l 120,0,0";
+    const string CutDownR = " arm_r -58,-26,0 forearm_r -5,0,0 arm_l -165,0,-24 forearm_l -45,0,0 wrist 168,0,0 wrist_l 130,0,0";
+    const string CutDownL = " arm_l -58,26,0 forearm_l -5,0,0 arm_r -165,0,24 forearm_r -45,0,0 wrist_l 168,0,0 wrist 130,0,0";
+    /// <summary>A forward flip into a slam with both blades. The shockwave comes on top (Player.FinisherBlast).</summary>
+    static readonly Move TwinFinish = new Move
+    {
+        name = "twinfinish", time = 1, hitFrom = .42f, hitTo = .54f, next = .76f, damage = 28, reach = 1.6f, radius = 3, push = 12, lift = 8, stop = .13f, chase = 7, finisher = true,
+        clip = "0 torso 24,0,0" + Crossed + " leg_l -60,0,0 shin_l 90,0,0 leg_r -40,0,0 shin_r 84,0,0 up 0,-.24,0;" +
+               ".16 root 60,0,0 torso 20,0,0" + Overhead + " leg_l -90,0,0 shin_l 110,0,0 leg_r -80,0,0 shin_r 110,0,0 up 0,.8,0;" +
+               ".36 root 345,0,0 torso -22,0,0 head 12,0,0" + Overhead + " leg_l -50,0,0 shin_l 80,0,0 leg_r 16,0,0 shin_r 80,0,0 up 0,.95,0;" +
+               ".48 root 370,0,0 torso 44,0,0 head -30,0,0" + Smashed + " leg_l -76,0,0 shin_l 78,0,0 leg_r 36,0,0 shin_r 22,0,0 up 0,-.32,0;" +
+               ".74 root 370,0,0 torso 46,0,0 head -32,0,0" + Smashed + " leg_l -76,0,0 shin_l 78,0,0 leg_r 36,0,0 shin_r 22,0,0 up 0,-.32,0;1 root 360,0,0" + Settle
+    };
+
+    static readonly Move AirCross = new Move
+    {
+        name = "aircross", time = .42f, hitFrom = .1f, hitTo = .19f, next = .25f, damage = 10, radius = 2, lift = 3.2f, push = 1.5f, chase = 9,
+        clip = "0" + Drift + ";.08 root -10,0,0 torso -12,0,0" + Open + Tuck + ";.19 root 14,0,0 torso 20,0,0 head -16,0,0" + Crossed + Tuck + ";.28 root 16,0,0 torso 22,0,0 head -18,0,0" + Crossed + Tuck + ";.42" + Drift
+    };
+    static readonly Move AirOpen = new Move
+    {
+        name = "airopen", time = .42f, hitFrom = .08f, hitTo = .18f, next = .25f, damage = 10, radius = 2.3f, lift = 3.2f, push = 1.5f, chase = 8,
+        clip = "0 torso 22,0,0" + Crossed + Tuck + ";.06 torso 26,0,0" + Crossed + Tuck + ";.18 root -10,0,0 torso -14,0,0" + Wide + " leg_l 10,0,0 shin_l 50,0,0 leg_r 24,0,0 shin_r 60,0,0" +
+               ";.28 root -12,0,0 torso -16,0,0 arm_r 0,30,100 arm_l 0,-30,-100 wrist 166,0,0 leg_l 10,0,0 shin_l 50,0,0 leg_r 24,0,0 shin_r 60,0,0;.42" + Drift
+    };
+    /// <summary>Rolls forward like a buzz saw.</summary>
+    static readonly Move Buzzsaw = new Move
+    {
+        name = "buzzsaw", time = .7f, hitFrom = .08f, hitTo = .48f, next = .52f, damage = 6, reach = .6f, radius = 2.3f, lift = 3.4f, push = 1, stop = .02f, chase = 9, every = .1f, drive = 4,
+        clip = "0" + Drift + ";.06 root -20,0,0 torso -10,0,0" + Overhead + Tuck +
+               ";.5 root 1060,0,0 torso 26,0,0 arm_r -120,0,16 forearm_r -5,0,0 arm_l -120,0,-16 forearm_l -5,0,0 wrist 168,0,0 leg_l -80,0,0 shin_l 110,0,0 leg_r -80,0,0 shin_r 110,0,0;.7 root 1080,0,0" + Drift
+    };
+    static readonly Move Meteor = new Move
+    {
+        name = "meteor", time = .85f, hitFrom = .3f, hitTo = .46f, next = .66f, damage = 26, reach = 1.2f, radius = 3, push = 10, lift = 3, stop = .12f, chase = 9, finisher = true, slam = true,
+        clip = "0 torso 20,0,0" + Crossed + Tuck + ";.22 root 330,0,0 torso -26,0,0 head 16,0,0" + Overhead + " leg_l 10,0,0 shin_l 95,0,0 leg_r 20,0,0 shin_r 95,0,0" +
+               ";.28 root 330,0,0 torso -28,0,0 head 16,0,0" + Overhead + " leg_l 10,0,0 shin_l 95,0,0 leg_r 20,0,0 shin_r 95,0,0" +
+               ";.4 root 402,0,0 torso 34,0,0 head -30,0,0" + Smashed + " leg_l -70,0,0 shin_l 60,0,0 leg_r -20,0,0 shin_r 40,0,0" +
+               ";.62 root 400,0,0 torso 34,0,0 head -30,0,0" + Smashed + " leg_l -70,0,0 shin_l 60,0,0 leg_r -20,0,0 shin_r 40,0,0;.85 root 360,0,0" + Drift
+    };
+    static readonly Move TwinLunge = new Move
+    {
+        name = "twinlunge", time = .55f, hitFrom = .17f, hitTo = .3f, next = .35f, damage = 14, reach = 1.6f, chase = 11, push = 4,
+        clip = "0 torso 14,0,0 arm_r 30,0,20 forearm_r -80,0,0 arm_l 30,0,-20 forearm_l -80,0,0 up 0,-.1,0;" +
+               ".1 root 16,0,0 torso 18,0,0 head -28,0,0 arm_r 60,0,16 forearm_r -100,0,0 arm_l 60,0,-16 forearm_l -100,0,0 wrist 100,0,0 leg_l -70,0,0 shin_l 70,0,0 leg_r 40,0,0 shin_r 20,0,0 up 0,-.2,0;" +
+               ".21 root 18,0,0 torso 26,0,0 head -38,0,0 arm_r -112,0,4 forearm_r -4,0,0 arm_l -112,0,-4 forearm_l -4,0,0 wrist 174,0,0 leg_l -78,0,0 shin_l 74,0,0 leg_r 46,0,0 shin_r 8,0,0 up 0,-.28,0;" +
+               ".36 root 16,0,0 torso 24,0,0 head -34,0,0 arm_r -108,0,6 forearm_r -4,0,0 arm_l -108,0,-6 forearm_l -4,0,0 wrist 174,0,0 leg_l -74,0,0 shin_l 72,0,0 leg_r 44,0,0 shin_r 8,0,0 up 0,-.26,0;.55" + Settle
+    };
+    static readonly Move Spiral = new Move
+    {
+        name = "spiral", time = .6f, hitFrom = .12f, hitTo = .4f, next = .42f, damage = 6, reach = .3f, radius = 2.3f, lift = 6, push = .5f, stop = .025f, chase = 10, every = .1f,
+        clip = "0 torso 24,0,0" + Crossed + " leg_l -50,0,0 shin_l 80,0,0 leg_r -30,0,0 shin_r 70,0,0 up 0,-.25,0;.1 root 0,60,0 torso 10,0,0" + Wide + " leg_l -20,0,0 shin_l 40,0,0 leg_r 10,0,0 shin_r 30,0,0;" +
+               ".42 root 0,-720,0 torso -6,0,0" + Wide + " leg_l -50,0,0 shin_l 80,0,0 leg_r 6,0,0 shin_r 30,0,0;.6 root 0,-720,0" + Drift
+    };
+    /// <summary>After the barrier has blocked something: lets it burst outwards.</summary>
+    static readonly Move BarrierBurst = new Move
+    {
+        name = "barrierburst", time = .75f, hitFrom = .14f, hitTo = .26f, next = .5f, damage = 26, reach = 0, radius = 5, push = 12, lift = 7, stop = .12f, chase = 0, finisher = true,
+        clip = "0 torso 20,0,0" + Crossed + StepL + ";.1 torso 34,0,0 head -10,0,0" + Crossed + " leg_l -60,0,-6 shin_l 90,0,0 leg_r -40,0,6 shin_r 84,0,0 up 0,-.3,0;" +
+               ".2 torso -18,0,0 head -12,0,0 arm_r 0,30,122 forearm_r -4,0,0 arm_l 0,-30,-122 forearm_l -4,0,0 wrist 172,0,0 leg_l -16,0,-14 shin_l 14,0,0 leg_r 12,0,14 shin_r 14,0,0;" +
+               ".48 torso -20,0,0 head -14,0,0 arm_r 0,34,128 forearm_r -6,0,0 arm_l 0,-34,-128 forearm_l -6,0,0 wrist 172,0,0 leg_l -16,0,-14 shin_l 14,0,0 leg_r 12,0,14 shin_r 14,0,0;.75" + Settle
+    };
+
+    /// <summary>Everything an attack button press can lead to. The hero has one set, his form another.</summary>
+    public class Set { public Move[] ground, air; public Move lunge, rise, counter; }
+    public static readonly Set Normal = new Set { ground = new[] { Slash1, Slash2, Slash3, GroundFinish }, air = new[] { Air1, Air2, Air3, AirFinish }, lunge = Lunge, rise = Rise, counter = Counter };
+    public static readonly Set Form = new Set { ground = new[] { TwinCross, TwinOpen, Flurry, Cyclone, TwinFinish }, air = new[] { AirCross, AirOpen, Buzzsaw, Meteor }, lunge = TwinLunge, rise = Spiral, counter = BarrierBurst };
+
+    /// <summary>Ends a form: a spinning leap and a slam that hits the whole area.</summary>
     public static readonly Move FormFinish = new Move
     {
         name = "formfinish", time = 1.15f, hitFrom = .6f, hitTo = .72f, next = 1, damage = 90, reach = 0, radius = 8, push = 14, lift = 9, stop = .22f, chase = 3, finisher = true,
-        clip = "0 torso 20,0,0 arm_r 20,0,20 leg_l -60,0,0 shin_l 90,0,0 leg_r -50,0,0 shin_r 90,0,0 up 0,-.3,0" +
-               ";.35 root 0,-360,0 torso -20,0,0 arm_r -190,0,8 forearm_r -20,0,0 wrist 150,0,0 arm_l -185,0,-10 forearm_l -20,0,0 leg_l -20,0,0 shin_l 90,0,0 leg_r 10,0,0 shin_r 70,0,0 up 0,2.4,0" +
-               ";.54 root -10,-360,0 torso -28,0,0 arm_r -200,0,8 forearm_r -30,0,0 wrist 130,0,0 arm_l -190,0,-10 forearm_l -30,0,0 leg_l 10,0,0 shin_l 95,0,0 leg_r 20,0,0 shin_r 95,0,0 up 0,2.5,0" +
-               ";.62 root 12,-360,0 torso 44,0,0 head -30,0,0 arm_r -100,0,-4 forearm_r -5,0,0 wrist 165,0,0 arm_l -40,0,-20 leg_l -76,0,0 shin_l 78,0,0 leg_r 36,0,0 shin_r 22,0,0 up 0,-.32,0" +
-               ";.95 root 12,-360,0 torso 44,0,0 head -30,0,0 arm_r -100,0,-4 forearm_r -5,0,0 wrist 165,0,0 arm_l -40,0,-20 leg_l -76,0,0 shin_l 78,0,0 leg_r 36,0,0 shin_r 22,0,0 up 0,-.32,0" +
-               ";1.15 root 0,-360,0 torso 4,0,0 arm_r 0,0,20 forearm_r -30,0,0 leg_l -16,0,0 shin_l 20,0,0 leg_r 12,0,0 shin_r 14,0,0 up 0,-.04,0"
+        clip = "0 torso 24,0,0" + Crossed + " leg_l -60,0,0 shin_l 90,0,0 leg_r -50,0,0 shin_r 90,0,0 up 0,-.3,0" +
+               ";.35 root 0,-1080,0 torso -10,0,0" + Wide + " leg_l -20,0,0 shin_l 90,0,0 leg_r 10,0,0 shin_r 70,0,0 up 0,2.4,0" +
+               ";.54 root -10,-1080,0 torso -28,0,0" + Overhead + " leg_l 10,0,0 shin_l 95,0,0 leg_r 20,0,0 shin_r 95,0,0 up 0,2.5,0" +
+               ";.62 root 12,-1080,0 torso 44,0,0 head -30,0,0" + Smashed + " leg_l -76,0,0 shin_l 78,0,0 leg_r 36,0,0 shin_r 22,0,0 up 0,-.32,0" +
+               ";.95 root 12,-1080,0 torso 44,0,0 head -30,0,0" + Smashed + " leg_l -76,0,0 shin_l 78,0,0 leg_r 36,0,0 shin_r 22,0,0 up 0,-.32,0;1.15 root 0,-1080,0" + Settle
     };
+
+    // The form's change, barrier and the end of a blink.
+    public const string Change = "0 torso 30,0,0 head 10,0,0" + Crossed + " leg_l -60,0,0 shin_l 90,0,0 leg_r -40,0,0 shin_r 84,0,0 up 0,-.26,0;" +
+        ".18 torso 34,0,0 head 14,0,0" + Crossed + " leg_l -64,0,0 shin_l 96,0,0 leg_r -44,0,0 shin_r 90,0,0 up 0,-.28,0;" +
+        ".32 root 0,-360,0 torso -18,0,0 head -16,0,0 arm_r 0,30,124 forearm_r -4,0,0 arm_l 0,-30,-124 forearm_l -4,0,0 wrist 172,0,0 leg_l -40,0,0 shin_l 60,0,0 leg_r 8,0,0 shin_r 30,0,0 up 0,.45,0;" +
+        ".5 root 0,-360,0 torso -14,0,0 head -12,0,0 arm_r 0,30,118 forearm_r -6,0,0 arm_l 0,-30,-118 forearm_l -6,0,0 wrist 172,0,0 leg_l -36,0,0 shin_l 56,0,0 leg_r 8,0,0 shin_r 34,0,0 up 0,.4,0;.62 root 0,-360,0" + Settle;
+    public const string Barrier = "0 torso 12,0,0 head -8,0,0 arm_r -92,-50,0 forearm_r -25,0,0 arm_l -84,50,0 forearm_l -25,0,0 wrist 92,0,52 leg_l -30,-10,-8 shin_l 42,0,0 leg_r 10,12,10 shin_r 36,0,0";
+    public const string BlinkEnd = "0 root 20,0,0 torso 24,0,0 head -30,0,0 arm_r 50,0,30 forearm_r -8,0,0 arm_l 50,0,-30 forearm_l -8,0,0 wrist 180,0,0 leg_l -64,0,0 shin_l 70,0,0 leg_r 36,0,0 shin_r 30,0,0 up 0,-.2,0;.2" + Settle;
 
     // Poses that are not attacks -------------------------------------------------------------------------------
     public const string Jump = @"0 torso 10,0,0 arm_l 30,0,-30 arm_r 30,0,30 leg_l -50,0,0 shin_l 80,0,0 leg_r -40,0,0 shin_r 80,0,0 up 0,-.15,0;

@@ -90,12 +90,13 @@ def both(m, side):
 
 
 # hero -----------------------------------------------------------------------------------------------------
-def hero():
+def hero(form=False):
+    """form: the outfit and closed left hand for the two-sword form."""
     o = Obj()
-    cloth, trim, skin = "charcoal", "red", "skin1"
+    cloth, trim, pipe, skin = ("white", "black", "gold", "skin1") if form else ("charcoal", "red", "lightgray", "skin1")
     hips = body([(.80, .12, .10), (.86, .165, .125), (.96, .165, .12), (1.01, .15, .105)]).c(cloth)
     hips += body([(.965, .172, .127), (.972, .177, .132), (1.0, .175, .13), (1.007, .168, .124)]).c("leather_dark")
-    hips += box(.07, .05, .022, .008).at(0, .962, .128).c("gold") + box(.036, .024, .03, .004).at(0, .975, .128).c(cloth)
+    hips += box(.07, .05, .022, .008).at(0, .962, .128).c("gold") + box(.036, .024, .03, .004).at(0, .975, .128).c("charcoal")
     o.node("hips", hips, (0, .92, 0))
 
     shirt = body([(.985, .15, .1), (1.1, .14, .115), (1.25, .155, .13), (1.36, .15, .122), (1.43, .09, .078)], 18, 2.2).c(trim)
@@ -103,8 +104,8 @@ def hero():
     # Open jacket: a shell round the back and sides, leaving the red shirt showing in front.
     jacket, rim = shell([(1.0, .164, .118, -.004), (1.1, .167, .123, -.004), (1.25, .192, .138, -.004), (1.36, .205, .131, -.006), (1.42, .157, .103, -.008), (1.45, .085, .075, -.01)], 24, 336, .009, 22)
     jacket = jacket.c(cloth)
-    edge = limb(rim, .0125, 6).c("lightgray")
-    pocket = box(.07, .012, .012, .004).rz(-12).at(.142, 1.09, .108).c("lightgray")
+    edge = limb(rim, .0125, 6).c(pipe)
+    pocket = box(.07, .012, .012, .004).rz(-12).at(.142, 1.09, .108).c(pipe)
     pull = (box(.012, .045, .01, .003) + blob(.011, .011, .009, 1).at(0, 0, .005)).at(rim[0][0], rim[0][1], rim[0][2] + .014).c("gold")
     jacket += (edge + pocket + pull).mx()
     hood = limb(curve([(.1, 1.43, .075), (.15, 1.445, 0), (.12, 1.44, -.1), (0, 1.41, -.15), (-.12, 1.44, -.1), (-.15, 1.445, 0), (-.1, 1.43, .075)]), .036, 8).c(cloth)
@@ -116,7 +117,7 @@ def hero():
         tail = loft([[(.012, 1.02, -.128), (.165, 1.02, -.06), (.17, 1.02, -.075), (.014, 1.02, -.145)],
                      [(.012, .92, -.15), (.18, .92, -.075), (.187, .92, -.09), (.014, .92, -.167)],
                      [(.035, .80, -.18), (.17, .84, -.105), (.175, .84, -.12), (.037, .80, -.195)]]).smooth(40).c(cloth)
-        tail = (flip(tail) + limb([(.035, .80, -.188), (.17, .84, -.112)], .009, 5).c("lightgray")).at(0, 0, -.014)
+        tail = (flip(tail) + limb([(.035, .80, -.188), (.17, .84, -.112)], .009, 5).c(pipe)).at(0, 0, -.014)
         o.node(f"sway_tail_{n}", both(tail, q), (q * .08, 1.02, -.11), "torso")
 
     head = body([(1.478, .03, .035, .062), (1.49, .062, .062, .045), (1.525, .102, .1, .024), (1.575, .13, .127, .01), (1.64, .142, .14, 0), (1.71, .14, .14, -.006), (1.77, .115, .118, -.012), (1.81, .06, .065, -.015)], 16, 2.25, 80).c(skin)
@@ -147,24 +148,24 @@ def hero():
     for q, n in ((1, "l"), (-1, "r")):
         x = .235
         up = limb([(x - .05, 1.385, 0), (x - .01, 1.38, 0), (x + .008, 1.3, 0), (x + .012, 1.205, 0)], [.062, .073, .07, .077], 12).c(cloth)
-        up += limb([(x + .012, 1.218, 0), (x + .012, 1.198, 0)], .081, 12).c("lightgray")
+        up += limb([(x + .012, 1.218, 0), (x + .012, 1.198, 0)], .081, 12).c(pipe)
         up += limb([(x + .012, 1.24, 0), (x + .015, 1.11, 0)], [.046, .043], 10).c(skin) + blob(.045, .045, .045).at(x + .015, 1.11, 0).c(skin)
         lo = limb([(x + .015, 1.11, 0), (x + .017, 1.03, .004), (x + .018, .93, .014)], [.043, .046, .034], 10).c(skin)
         lo += limb([(x + .018, .955, .012), (x + .018, .905, .016)], [.045, .042], 10).c("black") + limb([(x + .018, .94, .013), (x + .018, .925, .014)], .049, 10).c("gold")
-        lo += (fist("black") if q < 0 else open_hand("black")).at(x + .018, .855, .022)
+        lo += (fist("black") if q < 0 or form else open_hand("black")).at(x + .018, .855, .022)
         o.node(f"arm_{n}", both(up, q), (q * x, 1.38, 0), "torso")
         o.node(f"forearm_{n}", both(lo, q), (q * (x + .015), 1.11, 0), f"arm_{n}")
 
         x = .085
         th = body([(.40, .118, .122, 0, x + .018), (.415, .128, .132, 0, x + .018), (.52, .122, .127, .002, x + .014), (.70, .108, .115, 0, x + .008), (.86, .092, .108, 0, x + .002), (.92, .07, .09, 0, x)], 14, 2.3).c(cloth)
         th += body([(.402, .124, .128, 0, x + .018), (.407, .134, .138, 0, x + .018), (.437, .133, .137, 0, x + .018), (.442, .124, .128, 0, x + .018)], 14, 2.3).c(trim)
-        th += box(.022, .15, .13, .008).at(x + .125, .54, -.005).c("darkgray") + box(.026, .03, .136, .006).at(x + .127, .665, -.005).c("lightgray") + blob(.008, .012, .012, 1).at(x + .143, .68, -.005).c("gold")
-        th += limb([(x + .05, .60, .118), (x - .045, .50, .122)], .009, 5).c("lightgray")
+        th += box(.022, .15, .13, .008).at(x + .125, .54, -.005).c("lightgray" if form else "darkgray") + box(.026, .03, .136, .006).at(x + .127, .665, -.005).c(pipe) + blob(.008, .012, .012, 1).at(x + .143, .68, -.005).c("gold")
+        th += limb([(x + .05, .60, .118), (x - .045, .50, .122)], .009, 5).c(pipe)
         sh = limb([(x + .004, .50, 0), (x + .004, .40, .002), (x + .004, .29, -.012), (x + .004, .17, 0)], [.057, .055, .058, .045], 10).c(skin)
         sh += limb([(x + .004, .26, -.009), (x + .004, .13, 0)], [.06, .056], 10).c("white") + limb([(x + .004, .262, -.009), (x + .004, .243, -.007)], .063, 10).c(trim)
-        shoe = sect([(-.125, .03, .12, .1, .08), (-.095, .024, .2, .145, .11), (-.02, .024, .215, .16, .11), (.05, .024, .165, .18, .12), (.13, .024, .135, .195, .13), (.2, .026, .115, .17, .1), (.235, .035, .08, .1, .06)], .33).smooth(42).c("amber")
+        shoe = sect([(-.125, .03, .12, .1, .08), (-.095, .024, .2, .145, .11), (-.02, .024, .215, .16, .11), (.05, .024, .165, .18, .12), (.13, .024, .135, .195, .13), (.2, .026, .115, .17, .1), (.235, .035, .08, .1, .06)], .33).smooth(42).c("darkgray" if form else "amber")
         sole = sect([(-.135, 0, .032, .105), (-.1, 0, .036, .158), (.05, 0, .036, .19), (.14, 0, .036, .206), (.215, 0, .036, .178), (.25, .006, .034, .1)], .3).c("charcoal")
-        toe = sect([(.135, .03, .143, .2, .13), (.205, .03, .122, .176, .104), (.243, .034, .085, .108, .064)], .33).smooth(42).c("yellow")
+        toe = sect([(.135, .03, .143, .2, .13), (.205, .03, .122, .176, .104), (.243, .034, .085, .108, .064)], .33).smooth(42).c("gold" if form else "yellow")
         straps = sum(limb([(-.096 + i * .004, .06, .02 + i * .07), (-.055, .19 - i * .035, .025 + i * .07), (.055, .19 - i * .035, .025 + i * .07), (.096 - i * .004, .06, .02 + i * .07)], .0135, 6) for i in range(2)).c(cloth)
         shoe += sole + toe + straps + body([(.19, .062, .07, -.045), (.2, .073, .08, -.045), (.228, .073, .08, -.045), (.238, .062, .07, -.045)], 12, 2.2).c(cloth) + box(.03, .03, .014, .004).at(.0, .183, .035).c("gold")
         o.node(f"leg_{n}", both(th, q), (q * x, .9, 0), "hips")
@@ -239,8 +240,8 @@ def brute():
 
 
 # weapon ---------------------------------------------------------------------------------------------------
-def key_sword():
-    """Key-shaped blade. Origin at the grip, points up, teeth face +Z (forward when held)."""
+def key_sword(off=False):
+    """off: the dark one for the left hand. Key-shaped blade. Origin at the grip, points up, teeth face +Z (forward when held)."""
     grip = limb([(0, -.085, 0), (0, .085, 0)], .0175, 10).c("charcoal") + sum(limb([(0, y - .004, 0), (0, y + .004, 0)], .0205, 10) for y in (-.05, -.017, .017, .05)).c("gunmetal")
     bow = curve([(0, -.095, .01), (0, -.1, .07), (0, -.04, .115), (0, .05, .108), (0, .105, .06), (0, .11, .015)])
     guard = limb(bow, .0135, 8)
@@ -251,16 +252,15 @@ def key_sword():
     tip = lathe([(.0, .865), (.03, .872), (.034, .9), (.016, .925), (.02, .94), (0, .985)], 10).smooth(35).c("gold")
     # The teeth cut out a small four-pointed star.
     tooth = extrude([(.02, .84), (.2, .87), (.225, .82), (.17, .795), (.2, .755), (.17, .715), (.225, .69), (.2, .64), (.02, .67), (.02, .7), (.12, .7), (.095, .755), (.12, .81), (.02, .81)], .024, .006).ry(-90)
-    o = Obj(grip + guard.c("gold") + shaft.c("steel") + bands + tip + tooth.c("chrome"))
+    o = Obj(grip + guard.c("silver" if off else "gold") + shaft.c("obsidian" if off else "steel") + bands + tip + tooth.c("glow_cyan" if off else "chrome"))
     chain = sum(torus(.0095, .003, 8, 4).rx(90).ry(90 * (i % 2)).at(0, -.118 - i * .0165, 0) for i in range(6)).c("silver")
     chain += extrude(star(4, .034, .013), .014, .004).at(0, -.245, 0).c("gold")
     return o.node("sway_chain", chain, (0, -.105, 0))
 
 
 OUT.mkdir(parents=True, exist_ok=True)
-for f in (hero, grunt, brute, key_sword):
-    o = f()
-    if f is not key_sword:
+for name, o in (("hero", hero()), ("hero_form", hero(True)), ("grunt", grunt()), ("brute", brute()), ("key_sword", key_sword()), ("key_sword_off", key_sword(True))):
+    if not name.startswith("key"):
         o = o.shift(-o.all().lo[1])
-    (OUT / f"{f.__name__}.glb").write_bytes(write(o, f.__name__))
-    print(f.__name__, len(o.all().f), "triangles", (o.all().hi - o.all().lo).round(2))
+    (OUT / f"{name}.glb").write_bytes(write(o, name))
+    print(name, len(o.all().f), "triangles", (o.all().hi - o.all().lo).round(2))

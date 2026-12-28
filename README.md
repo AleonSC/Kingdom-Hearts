@@ -11,10 +11,12 @@ A plain arena for testing Kingdom Hearts 3 style movement and combat. Unity **60
 | Jump, double jump, hold to glide | Space | B / Circle |
 | Roll (moving), guard (still), air dash (in air) | Shift | X / Square |
 | Counter | Attack right after a guard | same |
+| Cancel any attack or spell | Shift | X / Square |
 | Lock on / switch target | Tab / wheel | RB, R1 / D-pad |
 | Airstep: slow time, warp to an enemy | Hold right click + attack | RT, R2 + attack |
 | Fire, Blizzard, Thunder, Cure | 1 2 3 4 | LB, L1 + face button |
 | Form change, then form finisher (full gold gauge) | E | Y / Triangle |
+| In the form: blink (moving or in air), 360° barrier (still, hold to keep it up) | Shift | X / Square |
 | Restart / hide help | R / H | Start / Select |
 
 ## Change things
@@ -22,6 +24,7 @@ A plain arena for testing Kingdom Hearts 3 style movement and combat. Unity **60
 | What | Where |
 | --- | --- |
 | Speed, jump height, HP, MP | Top of `Assets/Scripts/Player.cs` |
+| Two-sword form: moves | `Moves.Form` in `Assets/Scripts/Moves.cs` |
 | Attack timing, damage, knockback, poses | `Assets/Scripts/Moves.cs` |
 | Idle, walk and run | `Gait` at the top of `Assets/Scripts/Moves.cs` |
 | Swing of hair, jacket, feelers, key chain | `AddSways` in `Assets/Scripts/Rig.cs` |

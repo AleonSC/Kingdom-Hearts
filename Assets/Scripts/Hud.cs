@@ -7,7 +7,7 @@ public class Hud : MonoBehaviour
     static readonly Color Panel = new Color(.05f, .09f, .2f, .78f), Lit = new Color(.16f, .42f, .85f, .92f), Faint = new Color(1, 1, 1, .45f);
     const string Controls =
         "<b>Keyboard + mouse</b>\nWASD  move      Mouse  camera\nLeft click  attack\nSpace  jump, again to double jump, hold to glide\n" +
-        "Shift  roll (moving), guard (still), air dash (in air)\nTab  lock on      Wheel  switch target\nHold right click + attack  airstep to the enemy\n1-4  magic      E  form change      R  restart\n\n" +
+        "Shift  roll (moving), guard (still), air dash (in air)\nTab  lock on      Wheel  switch target\nHold right click + attack  airstep to the enemy\n1-4  magic      E  form change      R  restart\nIn the form: two swords, Shift blinks, or (still) a barrier: hold it\n\n" +
         "<b>Gamepad</b>\nA / Cross  attack      B / Circle  jump, glide\nX / Square  roll, guard, air dash      Y / Triangle  form change\n" +
         "RB / R1  lock on      RT / R2 + attack  airstep\nHold LB / L1 + button  magic\n\nH / Select  hide this";
 
