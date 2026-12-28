@@ -23,6 +23,8 @@ A plain arena for testing Kingdom Hearts 3 style movement and combat. Unity **60
 | --- | --- |
 | Speed, jump height, HP, MP | Top of `Assets/Scripts/Player.cs` |
 | Attack timing, damage, knockback, poses | `Assets/Scripts/Moves.cs` |
+| Idle, walk and run | `Gait` at the top of `Assets/Scripts/Moves.cs` |
+| Swing of hair, jacket, feelers, key chain | `AddSways` in `Assets/Scripts/Rig.cs` |
 | Enemy stats | `Grunt` and `Brute` in `Assets/Scripts/Enemy.cs` |
 | Wave size | `Game` object in the scene |
 | Models | `Tools/build_models.py`, built with the kit from the Model-Storage repo |

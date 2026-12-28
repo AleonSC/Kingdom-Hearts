@@ -61,8 +61,9 @@ public class Enemy : MonoBehaviour
         body = GetComponent<CharacterController>();
         body.height = k.height;
         body.radius = k.radius * .8f;
-        body.center = Vector3.up * (k.height / 2 + .02f);
-        rig = Rig.Create(transform, k.model, k.middle, k.scale);
+        body.skinWidth = .08f;
+        body.center = Vector3.up * (k.height / 2 + .08f);
+        rig = Rig.Create(transform, k.model, k.middle, k.heavy ? Gait.Brute : Gait.Grunt, k.scale);
         cooldown = Random.Range(.8f, 2.2f);
         side = Random.value < .5f ? -1 : 1;
         Fx.Burst(transform.position + Vector3.up * .4f, Fx.Dark, 24, 3, .3f);
@@ -75,6 +76,8 @@ public class Enemy : MonoBehaviour
         float dt = Time.deltaTime;
         stateTime += dt;
         cooldown -= dt;
+        rig.Grounded = body.isGrounded && state != State.Launched && state != State.Dead;
+        rig.LookAt = Game.Instance.Player.Centre;
         hover -= dt;
         stagger = Mathf.Max(0, stagger - dt * 6);
         var player = Game.Instance.Player;
@@ -164,7 +167,7 @@ public class Enemy : MonoBehaviour
         go = Vector3.ClampMagnitude(go, 1) * kind.speed * (ready ? 1 : .7f);
         var flat = Vector3.MoveTowards(new Vector3(velocity.x, 0, velocity.z), go, 20 * dt);
         velocity = new Vector3(flat.x, velocity.y, flat.z);
-        rig.Locomotion(Mathf.Clamp01(flat.magnitude / kind.speed) * (kind.heavy ? .5f : 1), dt, kind.heavy ? 10 : 14);
+        rig.Locomotion(flat.magnitude / kind.speed, dt);
     }
 
     void TryLand(Player player)
@@ -197,6 +200,7 @@ public class Enemy : MonoBehaviour
         if (hp <= 0) { Die(push); return; }
 
         stagger += damage;
+        rig.Jolt(finisher ? 1 : .55f);
         if (kind.heavy)
         {
             // Heavy ones shrug off light hits, and only stumble from finishers or a long beating.
@@ -213,7 +217,7 @@ public class Enemy : MonoBehaviour
         if (up)
         {
             Enter(State.Launched);
-            rig.Play("launched", Moves.Launched, 0, .05f);
+            rig.Play("launched", Moves.Launched, 0, .07f);
         }
         else
         {

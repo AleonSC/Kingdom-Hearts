@@ -58,10 +58,11 @@ public class Player : MonoBehaviour
         body = GetComponent<CharacterController>();
         body.height = 1.7f;
         body.radius = .35f;
-        body.center = Vector3.up * .87f;
-        rig = Rig.Create(transform, "hero", .9f);
-        Rig.LoadModel("key_sword", rig.Weapon);
-        trail = SwordTrail.Create(rig.Weapon, .35f, 1.15f);
+        body.skinWidth = .08f;
+        body.center = Vector3.up * .93f;     // half the height plus the skin, so the soles touch the floor
+        rig = Rig.Create(transform, "hero", .9f, Gait.Hero);
+        rig.AddSways(Rig.LoadModel("key_sword", rig.Weapon));
+        trail = SwordTrail.Create(rig.Weapon, .3f, 1);
         Hp = maxHp;
         Mp = maxMp;
     }
@@ -101,7 +102,7 @@ public class Player : MonoBehaviour
         grounded = body.isGrounded && velocity.y <= 0;
         if (grounded)
         {
-            if (!was && sinceGround > .25f) { Fx.Burst(transform.position, Fx.Dust, 8, 2.5f, .16f); Fx.Sound("land"); }
+            if (!was && sinceGround > .25f) { Fx.Burst(transform.position, Fx.Dust, 8, 2.5f, .16f); Fx.Sound("land"); rig.Land(Mathf.Clamp(sinceGround, .4f, 1)); }
             sinceGround = 0;
             coyote = .1f;
             canDoubleJump = canAirDash = true;
@@ -109,6 +110,9 @@ public class Player : MonoBehaviour
             velocity.y = -3;
         }
         else sinceGround += dt;
+        rig.Grounded = grounded;
+        var watched = Current == State.Free ? PickTarget(9) : null;
+        rig.LookAt = watched != null ? watched.Centre : (Vector3?)null;
     }
 
     void UpdateMeters(float dt)
@@ -298,7 +302,7 @@ public class Player : MonoBehaviour
         struck.Clear();
         var way = target != null ? Flat(target.Centre - Centre) : Wish;
         if (way.sqrMagnitude > .01f) Face(way, 360);
-        rig.Play(m.name, m.clip, m.time / Haste, .05f);
+        rig.Play(m.name, m.clip, m.time / Haste, .07f);
         if (m == Moves.Counter || m == Moves.FormFinish) safeTime = Mathf.Max(safeTime, m.time);
         Fx.Sound(m.finisher ? "bigswing" : "swing");
     }

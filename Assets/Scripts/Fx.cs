@@ -217,10 +217,12 @@ public class RingFx : MonoBehaviour
     }
 }
 
-/// <summary>The bright ribbon behind a swinging blade.</summary>
+/// <summary>The bright ribbon behind a swinging blade. Runs after the rig, so it follows this frame's pose.</summary>
+[DefaultExecutionOrder(20)]
 public class SwordTrail : MonoBehaviour
 {
-    const float Life = .13f;
+    const float Life = .15f;
+    const int Steps = 5;       // extra slices between frames, so fast swings stay round
     struct Slice { public Vector3 low, high; public float time; }
 
     public bool On;
@@ -260,14 +262,18 @@ public class SwordTrail : MonoBehaviour
         triangles.Clear();
         for (int i = 0; i < slices.Count; i++)
         {
-            float a = 1 - (Time.time - slices[i].time) / Life;
-            points.Add(slices[i].low);
-            points.Add(slices[i].high);
-            colours.Add(new Color(Tint.r, Tint.g, Tint.b, a * .15f));
-            colours.Add(new Color(Tint.r, Tint.g, Tint.b, a * .9f));
-            if (i == 0) continue;
-            int n = i * 2;
-            triangles.AddRange(new[] { n - 2, n - 1, n, n, n - 1, n + 1 });
+            Slice s0 = slices[Mathf.Max(0, i - 1)], s1 = slices[i], s2 = slices[Mathf.Min(slices.Count - 1, i + 1)], s3 = slices[Mathf.Min(slices.Count - 1, i + 2)];
+            int steps = i == slices.Count - 1 ? 1 : Steps;
+            for (int k = 0; k < steps; k++)
+            {
+                float u = k / (float)Steps, a = Mathf.Clamp01(1 - (Time.time - Mathf.Lerp(s1.time, s2.time, u)) / Life);
+                points.Add(Curve(s0.low, s1.low, s2.low, s3.low, u));
+                points.Add(Curve(s0.high, s1.high, s2.high, s3.high, u));
+                colours.Add(new Color(Tint.r, Tint.g, Tint.b, a * a * .12f));
+                colours.Add(new Color(Tint.r, Tint.g, Tint.b, a * .9f));
+                int n = points.Count - 2;
+                if (n > 0) triangles.AddRange(new[] { n - 2, n - 1, n, n, n - 1, n + 1 });
+            }
         }
         mesh.Clear();
         if (points.Count < 4) return;
@@ -276,4 +282,7 @@ public class SwordTrail : MonoBehaviour
         mesh.SetTriangles(triangles, 0);
         mesh.RecalculateBounds();
     }
+
+    static Vector3 Curve(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float u) =>
+        .5f * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * (u * u) + (3 * b - a - 3 * c + d) * (u * u * u));
 }
